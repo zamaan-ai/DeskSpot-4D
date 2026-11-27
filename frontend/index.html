@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeskSpot 4D — Temporal Campus Digital Twin & Real-Time Seat Tracker</title>
+  
+  <!-- Tailwind CSS & Lucide Icons -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Three.js for true 3D WebGL Building Core & Orbit Controls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            brand: {
+              300: '#FEF08A',
+              400: '#FDE047',
+              500: '#FACC15',
+              DEFAULT: '#FFE600',
+              glow: '#FFF500'
+            },
+            dark: {
+              950: '#000000',
+              900: '#070707',
+              850: '#0D0D0D',
+              800: '#141414',
+              700: '#1F1F1F',
+              600: '#2A2A2A',
+              500: '#3A3A3A'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #000000;
+      color: #FFFFFF;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    
+    .border-subtle { border: 1px solid rgba(255, 255, 255, 0.12); }
+    .border-medium { border: 1px solid rgba(255, 255, 255, 0.35); }
+    .border-sharp { border: 1.5px solid rgba(255, 255, 255, 0.9); }
+    .border-brand { border: 1.5px solid #FFE600; }
+    
+    .yellow-glow {
+      box-shadow: 0 0 30px -4px rgba(255, 230, 0, 0.45);
+    }
+    .white-glow {
+      box-shadow: 0 0 25px -5px rgba(255, 255, 255, 0.25);
+    }
+
+    .seat-node {
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .seat-node:hover {
+      transform: scale(1.18);
+      z-index: 20;
+    }
+
+    /* 4D Scrubber Timeline Slider Styling */
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 20px;
+      width: 20px;
+      border-radius: 9999px;
+      background: #FFE600;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 15px rgba(255, 230, 0, 0.8);
+      cursor: pointer;
+      margin-top: -6px;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 8px;
+      background: #1F1F1F;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .pulse-dot {
+      animation: pulse 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.3; transform: scale(1.25); }
+    }
+
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #070707; }
+    ::-webkit-scrollbar-thumb { background: #2A2A2A; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #FFE600; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-brand selection:text-black bg-dark-950 pb-20 md:pb-6">
+
+  <!-- Audio Context Generator for Tactile Click Sound -->
+  <script>
+    let audioCtx = null;
+    function playTactileSound(type = 'click') {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        if (type === 'click') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.05);
+          gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.05);
+        } else if (type === 'reserve') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(960, audioCtx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.12);
+        } else if (type === 'warp') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(660, audioCtx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.09, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.08);
+        }
+      } catch(e) {}
+    }
+  </script>
+
+  <!-- Top Sticky Navigation Bar -->
+  <header class="border-b border-subtle bg-dark-950/95 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
+      
+      <!-- Brand & Status -->
+      <div class="flex items-center space-x-3.5">
+        <div class="w-10 h-10 rounded-xl bg-brand flex items-center justify-center text-black font-black shadow-lg yellow-glow border border-white">
+          <i data-lucide="box" class="w-5 h-5 text-black stroke-[2.8]"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="font-extrabold text-lg text-white tracking-tight">DeskSpot 4D</h1>
+            <span class="text-[10px] font-mono uppercase bg-brand/15 text-brand border border-brand/70 px-2.5 py-0.5 rounded-full font-extrabold tracking-wider animate-pulse">4D Temporal Digital Twin</span>
+          </div>
+          <p class="text-xs text-neutral-400">AWS Free Tier Serverless • 3D Space + 4th Dimension Time Simulation</p>
+        </div>
+      </div>
+
+      <!-- Quick Search & AWS API Switcher -->
+      <div class="flex items-center space-x-3">
+        <!-- Search bar with Cmd+K and Clear Button -->
+        <div class="hidden lg:flex items-center space-x-2 bg-dark-850 border border-subtle rounded-xl px-3 py-1.5 text-xs text-neutral-300 focus-within:border-brand transition relative">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-neutral-400"></i>
+          <input id="quickSearchInput" oninput="handleSearch(this.value)" type="text" placeholder="Search zone, floor, or sockets..." class="bg-transparent border-0 focus:outline-none text-white text-xs w-48 placeholder-neutral-600" />
+          <span id="cmdKBadge" class="text-[10px] font-mono bg-dark-700 text-neutral-400 px-1.5 py-0.5 rounded border border-subtle pointer-events-none">⌘K</span>
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden text-neutral-400 hover:text-white">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- AWS Endpoint Switcher -->
+        <div class="hidden md:flex items-center space-x-2 bg-dark-850 border border-subtle rounded-xl px-3 py-1.5 text-xs text-neutral-300">
+          <i data-lucide="cloud" class="w-4 h-4 text-brand"></i>
+          <span class="font-mono text-neutral-400">AWS API:</span>
+          <input id="apiEndpointInput" type="text" placeholder="https://api.execute-api.ap-south-1.amazonaws.com" class="bg-transparent border-0 focus:outline-none text-brand font-mono text-xs w-44 placeholder-neutral-600 truncate" />
+          <button onclick="saveApiEndpoint()" class="bg-brand hover:bg-yellow-300 text-black px-2.5 py-0.5 rounded-lg text-[11px] font-black transition">Set</button>
+        </div>
+
+        <button onclick="refreshData()" class="flex items-center space-x-1.5 bg-dark-800 hover:bg-dark-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold border border-medium transition shadow-sm active:scale-95">
+          <i id="refreshIcon" data-lucide="refresh-cw" class="w-3.5 h-3.5 text-brand"></i>
+          <span>Sync</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-7">
+    
+    <!-- Top Stats Row -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      
+      <!-- Total Available Seats -->
+      <div class="bg-dark-900 rounded-2xl p-5 border border-medium hover:border-brand transition-all shadow-xl border-l-4 border-l-brand relative overflow-hidden group">
+        <div class="flex items-center justify-between text-neutral-400 text-xs font-extrabold uppercase tracking-wider">
+          <span id="statAvailableTitle">Available Study Desks</span>
+          <i data-lucide="check-circle-2" class="w-4 h-4 text-brand"></i>
+        </div>
+        <div class="mt-2.5 flex items-baseline space-x-2">
+          <span id="statAvailable" class="text-4xl font-black text-white font-mono tracking-tight">--</span>
+          <span id="temporalModeBadge" class="text-xs text-brand font-black uppercase">Vacant Now</span>
+        </div>
+        <p class="text-[11px] text-neutral-400 mt-2" id="statTimestampSub">Real-time synchronized telemetry</p>
+      </div>
+
+      <!-- Campus Occupancy -->
+      <div class="bg-dark-900 rounded-2xl p-5 border border-medium hover:border-white transition-all shadow-xl border-l-4 border-l-white relative overflow-hidden">
+        <div class="flex items-center justify-between text-neutral-400 text-xs font-extrabold uppercase tracking-wider">
+          <span>Campus Density</span>
+          <i data-lucide="pie-chart" class="w-4 h-4 text-white"></i>
+        </div>
+        <div class="mt-2.5 flex items-baseline space-x-2">
+          <span id="statOccupancyRate" class="text-4xl font-black text-brand font-mono tracking-tight">--%</span>
+          <span id="statCapacityText" class="text-xs text-neutral-300 font-medium font-mono">-- / --</span>
+        </div>
+        <div class="w-full bg-dark-700 h-2.5 rounded-full mt-3 overflow-hidden border border-white/20">
+          <div id="statProgressBar" class="bg-brand h-full w-0 transition-all duration-500"></div>
+        </div>
+      </div>
+
+      <!-- Solar & Daylight Cycle Tracker (4D Environmental Factor) -->
+      <div class="bg-dark-900 rounded-2xl p-5 border border-medium hover:border-brand transition-all shadow-xl border-l-4 border-l-brand flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between text-neutral-400 text-xs font-extrabold uppercase tracking-wider">
+            <span>4D Solar & Lighting</span>
+            <i data-lucide="sun-medium" class="w-4 h-4 text-brand" id="solarIcon"></i>
+          </div>
+          <div class="mt-2 flex items-baseline space-x-2">
+            <span id="statSolarState" class="text-base font-extrabold text-white truncate block">Daylight (East Windows)</span>
+          </div>
+        </div>
+        <p class="text-[11px] text-brand mt-2 flex items-center space-x-1.5 font-bold">
+          <i data-lucide="compass" class="w-3.5 h-3.5 text-brand stroke-[2.5]"></i>
+          <span id="statSolarLux">Lux Level: 450 lm • Optimal focus</span>
+        </p>
+      </div>
+
+      <!-- Quick Fast Action Card -->
+      <div class="bg-dark-900 rounded-2xl p-5 border border-sharp hover:border-brand transition-all shadow-xl flex flex-col justify-between white-glow">
+        <div class="flex items-center justify-between text-neutral-400 text-xs font-extrabold uppercase tracking-wider">
+          <span>Instant Action</span>
+          <div class="flex items-center space-x-1.5">
+            <span class="text-[10px] text-brand font-mono uppercase font-black" id="realtimeLiveIndicator">Live</span>
+            <div class="w-2.5 h-2.5 rounded-full bg-brand pulse-dot" id="liveDot"></div>
+          </div>
+        </div>
+        <div class="flex space-x-2 mt-3">
+          <button onclick="openCheckInModal()" class="flex-1 bg-brand hover:bg-yellow-300 text-black font-black py-2.5 px-3 rounded-xl text-xs flex items-center justify-center space-x-1 transition yellow-glow border border-white active:scale-95">
+            <i data-lucide="log-in" class="w-3.5 h-3.5 stroke-[2.8]"></i>
+            <span>Check In</span>
+          </button>
+          <button onclick="openReservationModal()" class="flex-1 bg-dark-800 hover:bg-dark-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs border border-white/40 flex items-center justify-center space-x-1 transition active:scale-95">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-brand stroke-[2]"></i>
+            <span>Hold (30m)</span>
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 🌌 THE 4D TEMPORAL DIGITAL TWIN ARCHITECTURAL COCKPIT -->
+    <section class="bg-dark-900 rounded-3xl p-6 border-2 border-white/30 shadow-2xl space-y-6 relative overflow-hidden">
+      
+      <!-- Cockpit Header -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-subtle pb-5">
+        <div>
+          <div class="flex items-center space-x-2.5">
+            <div class="w-3 h-3 rounded-full bg-brand animate-ping"></div>
+            <h2 class="text-xl font-black text-white tracking-tight uppercase flex items-center space-x-2">
+              <span>Central Library 4D Digital Twin</span>
+              <span class="text-xs font-mono text-black bg-brand px-2 py-0.5 rounded font-black tracking-normal">WebGL 3D + 4th Dimension Time</span>
+            </h2>
+          </div>
+          <p class="text-xs text-neutral-400 mt-1">Full 3D orbital building geometry with time-travel simulation, solar cycles, and ML predictive crowding.</p>
+        </div>
+
+        <!-- 3D Camera & View Presets -->
+        <div class="flex items-center space-x-2">
+          <button onclick="resetCamera('isometric')" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-dark-700 border border-subtle text-xs font-bold text-white transition active:scale-95 flex items-center space-x-1.5">
+            <i data-lucide="box" class="w-3.5 h-3.5 text-brand"></i>
+            <span>Isometric</span>
+          </button>
+          <button onclick="resetCamera('top')" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-dark-700 border border-subtle text-xs font-bold text-white transition active:scale-95 flex items-center space-x-1.5">
+            <i data-lucide="eye" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <span>Top Plan</span>
+          </button>
+          <button onclick="toggleExplodedView()" id="btnExplode" class="px-3 py-1.5 rounded-xl bg-brand text-black font-black text-xs border border-white transition active:scale-95 flex items-center space-x-1.5 yellow-glow">
+            <i data-lucide="layers" class="w-3.5 h-3.5 stroke-[2.8]"></i>
+            <span>Exploded Floors</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main 4D Viewport: WebGL 3D Canvas + Live Floor HUD Overlay -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        
+        <!-- WebGL 3D Canvas Container (8 Cols) -->
+        <div class="lg:col-span-8 bg-dark-950 rounded-2xl border border-white/20 relative h-[420px] overflow-hidden group">
+          <div id="threejs-canvas-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+          
+          <!-- Viewport Badges & Controls -->
+          <div class="absolute top-3 left-3 bg-dark-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-subtle text-[11px] font-mono text-neutral-300 flex items-center space-x-2 pointer-events-none">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>WebGL 60FPS Orbit Engine</span>
+            <span class="text-neutral-500">• Drag to rotate / Scroll to zoom</span>
+          </div>
+
+          <div class="absolute bottom-3 left-3 bg-dark-900/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-brand/60 text-xs font-mono text-brand flex items-center space-x-3 pointer-events-none">
+            <span class="font-bold flex items-center space-x-1">
+              <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+              <span id="canvasClockOverlay">12:00 PM</span>
+            </span>
+            <span class="text-white" id="canvasFloorFocusOverlay">Level 2 Focused</span>
+          </div>
+
+          <!-- Floor Level Quick Jump Buttons overlaid on 3D view -->
+          <div class="absolute top-3 right-3 flex flex-col space-y-1.5 z-10">
+            <button onclick="selectFloor3D(3)" class="w-8 h-8 rounded-lg bg-black/80 hover:bg-brand hover:text-black border border-white/30 text-white font-mono font-black text-xs transition flex items-center justify-center">L3</button>
+            <button onclick="selectFloor3D(2)" class="w-8 h-8 rounded-lg bg-black/80 hover:bg-brand hover:text-black border border-white/30 text-white font-mono font-black text-xs transition flex items-center justify-center">L2</button>
+            <button onclick="selectFloor3D(1)" class="w-8 h-8 rounded-lg bg-black/80 hover:bg-brand hover:text-black border border-white/30 text-white font-mono font-black text-xs transition flex items-center justify-center">L1</button>
+            <button onclick="selectFloor3D(0)" class="w-8 h-8 rounded-lg bg-black/80 hover:bg-brand hover:text-black border border-white/30 text-white font-mono font-black text-xs transition flex items-center justify-center">L0</button>
+          </div>
+        </div>
+
+        <!-- 4D Building Floor Slabs HUD (4 Cols) -->
+        <div class="lg:col-span-4 flex flex-col justify-between space-y-2.5" id="buildingElevationContainer">
+          <!-- Populated dynamically via JS -->
+        </div>
+
+      </div>
+
+      <!-- 🕒 4D TIME-TRAVEL CONTROLLER & SCRUBBER BAR (The 4th Dimension) -->
+      <div class="bg-dark-950 p-5 rounded-2xl border-2 border-brand/60 yellow-glow space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center space-x-3">
+            <div class="w-9 h-9 rounded-xl bg-brand text-black flex items-center justify-center font-black">
+              <i data-lucide="history" class="w-5 h-5 stroke-[2.8]"></i>
+            </div>
+            <div>
+              <div class="flex items-center space-x-2">
+                <h3 class="font-black text-sm text-white uppercase tracking-wider">4D Temporal Time-Scrubber</h3>
+                <span id="timeStatusLabel" class="text-[10px] font-mono px-2 py-0.5 rounded-full font-black bg-brand text-black">LIVE REAL-TIME</span>
+              </div>
+              <p class="text-xs text-neutral-400">Scrub across 24 hours to simulate morning rush, afternoon peak, or predict 9:00 PM night mid-sem crowding.</p>
+            </div>
+          </div>
+
+          <!-- Quick Time Presets -->
+          <div class="flex items-center space-x-1.5 self-start sm:self-auto font-mono text-xs">
+            <button onclick="setTimePreset(8)" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-neutral-300 border border-subtle transition">08:00 AM</button>
+            <button onclick="setTimePreset(14)" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-neutral-300 border border-subtle transition">02:00 PM</button>
+            <button onclick="setTimePreset(21)" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-neutral-300 border border-subtle transition">09:00 PM (Peak)</button>
+            <button onclick="returnToLiveTime()" class="px-3 py-1 rounded-lg bg-brand text-black font-black border border-white transition flex items-center space-x-1">
+              <i data-lucide="play" class="w-3 h-3 fill-current"></i>
+              <span>Live</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- The Slider Controls -->
+        <div class="space-y-2 pt-1">
+          <div class="flex justify-between text-xs font-mono font-bold text-neutral-400">
+            <span>06:00 AM (Dawn)</span>
+            <span class="text-brand text-base font-black font-mono tracking-wider" id="timelineClockDisplay">12:00 PM • Current Time</span>
+            <span>12:00 AM (Midnight)</span>
+          </div>
+          
+          <input id="timeScrubber" oninput="handleTimeScrub(parseFloat(this.value))" type="range" min="6" max="24" step="0.25" value="12" class="w-full" />
+          
+          <div class="flex justify-between text-[10px] font-mono text-neutral-500 px-1">
+            <span>Early Study Open</span>
+            <span>Lunch Drop</span>
+            <span>Evening Peak (85%+)</span>
+            <span>Night Owl Study (24/7)</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Floor Switcher & Filter Hub -->
+    <section class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-subtle pb-5">
+      <div>
+        <h2 class="text-2xl font-black text-white flex items-center space-x-2 tracking-tight">
+          <span>Architectural Study Halls</span>
+          <span class="text-xs font-mono text-neutral-400 bg-dark-800 border border-subtle px-2.5 py-0.5 rounded-full font-bold">Floorplans & Decibel Sensors</span>
+        </h2>
+        <p class="text-xs text-neutral-400 mt-0.5">Click any individual desk to inspect power specs or lock a 30-min hold.</p>
+      </div>
+
+      <!-- Filter Controls -->
+      <div class="flex items-center space-x-2 overflow-x-auto pb-1 md:pb-0">
+        <div class="flex items-center space-x-1 bg-dark-900 p-1 rounded-xl border border-subtle text-xs font-bold">
+          <button onclick="filterZones('all')" id="filter-all" class="px-3.5 py-1.5 rounded-lg bg-brand text-black font-black transition border border-white">All Halls</button>
+          <button onclick="filterZones('quiet')" id="filter-quiet" class="px-3.5 py-1.5 rounded-lg text-neutral-400 hover:text-white transition">Silent (< 35 dB)</button>
+          <button onclick="filterZones('charging')" id="filter-charging" class="px-3.5 py-1.5 rounded-lg text-neutral-400 hover:text-white transition flex items-center space-x-1">
+            <i data-lucide="zap" class="w-3 h-3 text-brand"></i>
+            <span>Power Strip Desks</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone Cards with Interactive Desk Matrix Grids -->
+    <section id="zonesGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Injected via JavaScript -->
+    </section>
+
+    <!-- Real-Time Activity Log & AWS Console Live Stream Ticker -->
+    <section class="bg-dark-900 rounded-2xl p-5 border border-subtle space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="terminal" class="w-4 h-4 text-brand"></i>
+          <h3 class="text-xs font-black uppercase tracking-wider text-white">Live AWS DynamoDB Transaction Stream</h3>
+        </div>
+        <span class="text-[10px] font-mono text-brand bg-brand/10 border border-brand/50 px-2.5 py-0.5 rounded-full font-extrabold flex items-center space-x-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-brand animate-ping"></span>
+          <span>EventBridge / DynamoDB Streams</span>
+        </span>
+      </div>
+
+      <!-- Streaming Feed Box -->
+      <div id="activityStream" class="h-28 overflow-y-auto space-y-2 font-mono text-[11px] p-3 bg-dark-950 rounded-xl border border-white/10 text-neutral-300">
+        <!-- Stream items populated automatically -->
+      </div>
+    </section>
+
+    <!-- AWS Production Serverless Architecture -->
+    <section class="bg-dark-900 rounded-2xl p-6 border border-subtle space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-black uppercase tracking-wider text-white flex items-center space-x-2">
+          <i data-lucide="layers" class="w-4 h-4 text-brand"></i>
+          <span>Enterprise Cloud Architecture & AWS Serverless Specifications</span>
+        </h3>
+        <span class="text-[10px] font-mono text-black font-black bg-brand border border-white px-2.5 py-0.5 rounded-full">High Availability ($0.00 Idle Cost)</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 text-xs">
+        <div class="bg-dark-850 p-4 rounded-xl border border-white/20">
+          <div class="font-extrabold text-white flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-brand"></span>
+            <span>Static Hosting Edge</span>
+          </div>
+          <p class="text-neutral-400 mt-1.5 leading-relaxed">AWS Amplify / S3 + CloudFront CDN. Zero idle compute cost, sub-50ms latency across campus Wi-Fi.</p>
+        </div>
+
+        <div class="bg-dark-850 p-4 rounded-xl border border-white/20">
+          <div class="font-extrabold text-white flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-white"></span>
+            <span>Serverless Execution</span>
+          </div>
+          <p class="text-neutral-400 mt-1.5 leading-relaxed">AWS Lambda (Python 3.12) via Amazon API Gateway HTTP API. 1,000,000 monthly free invocations.</p>
+        </div>
+
+        <div class="bg-dark-850 p-4 rounded-xl border border-white/20">
+          <div class="font-extrabold text-white flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-brand"></span>
+            <span>DynamoDB State & TTL</span>
+          </div>
+          <p class="text-neutral-400 mt-1.5 leading-relaxed">Pay-Per-Request DynamoDB storage. Native Time-To-Live auto-releases 30-min holds without custom crons.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Floating Thumb Dock -->
+  <div class="md:hidden fixed bottom-3 inset-x-3 z-40 bg-dark-900/90 backdrop-blur-xl border border-sharp rounded-2xl p-2.5 shadow-2xl flex items-center justify-between yellow-glow">
+    <div class="flex items-center space-x-2 pl-2">
+      <span class="w-2 h-2 rounded-full bg-brand pulse-dot"></span>
+      <span class="text-xs font-mono font-black text-white" id="mobileAvailableCount">-- Seats</span>
+    </div>
+    <div class="flex space-x-2">
+      <button onclick="openCheckInModal()" class="bg-brand text-black font-black px-4 py-2 rounded-xl text-xs flex items-center space-x-1 border border-white active:scale-95">
+        <i data-lucide="log-in" class="w-3.5 h-3.5 stroke-[2.8]"></i>
+        <span>Check In</span>
+      </button>
+      <button onclick="openReservationModal()" class="bg-dark-800 text-white font-bold px-3 py-2 rounded-xl text-xs border border-white/30 active:scale-95">
+        <span>Hold</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Desk Inspector & Hold Popover Modal -->
+  <div id="deskInspectorModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-dark-900 border border-sharp rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl yellow-glow">
+      <div class="flex items-center justify-between border-b border-subtle pb-3">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-lg bg-brand text-black flex items-center justify-center font-black font-mono text-sm border border-white" id="inspectorDeskBadge">
+            D1
+          </div>
+          <div>
+            <h3 class="font-extrabold text-white text-sm" id="inspectorZoneTitle">Silent Study Desk</h3>
+            <span class="text-[10px] font-mono text-brand font-bold" id="inspectorDeskStatus">Vacant</span>
+          </div>
+        </div>
+        <button onclick="closeModal('deskInspectorModal')" class="text-neutral-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Desk Hardware Specs -->
+      <div class="space-y-2.5 text-xs bg-dark-950 p-3.5 rounded-xl border border-white/10">
+        <div class="flex items-center justify-between">
+          <span class="text-neutral-400">Power Socket:</span>
+          <span class="font-bold text-white flex items-center space-x-1" id="inspectorSocket">
+            <i data-lucide="zap" class="w-3.5 h-3.5 text-brand"></i>
+            <span>Active 230V</span>
+          </span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-neutral-400">Wi-Fi Coverage:</span>
+          <span class="font-bold text-white" id="inspectorWifi">120 Mbps (5GHz)</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-neutral-400">Position:</span>
+          <span class="font-bold text-white" id="inspectorPosition">Window Bay (East Wing)</span>
+        </div>
+        <div class="flex items-center justify-between pt-1 border-t border-subtle">
+          <span class="text-neutral-400">Noise Level:</span>
+          <span class="font-mono font-bold text-emerald-400" id="inspectorDecibel">28 dB (Silent)</span>
+        </div>
+      </div>
+
+      <!-- TTL Countdown Box -->
+      <div id="inspectorTtlBox" class="hidden p-3 bg-brand/10 border border-brand/50 rounded-xl text-center space-y-1">
+        <span class="text-[10px] font-mono uppercase text-brand font-black block">DynamoDB TTL Hold Countdown</span>
+        <div class="text-2xl font-black font-mono text-white tracking-widest" id="inspectorCountdown">29:45</div>
+        <span class="text-[10px] text-neutral-400 block">Auto-releases if unverified on site</span>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="pt-2 flex space-x-2">
+        <button onclick="closeModal('deskInspectorModal')" class="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold text-neutral-400 hover:text-white bg-dark-800 border border-subtle">Close</button>
+        <button id="inspectorActionBtn" onclick="executeInspectorAction()" class="flex-1 px-4 py-2.5 rounded-xl text-xs font-black text-black bg-brand hover:bg-yellow-300 transition border border-white yellow-glow active:scale-95">Lock 30m Hold</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Check In Modal -->
+  <div id="checkInModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-dark-900 border border-sharp rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl white-glow">
+      <div class="flex items-center justify-between border-b border-subtle pb-3">
+        <h3 class="font-extrabold text-white flex items-center space-x-2">
+          <i data-lucide="user-check" class="w-5 h-5 text-brand"></i>
+          <span>Library Quick Check-In</span>
+        </h3>
+        <button onclick="closeModal('checkInModal')" class="text-neutral-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-neutral-300 font-semibold mb-1">Select Study Hall / Lab</label>
+          <select id="modalCheckInZone" class="w-full bg-dark-800 border border-medium text-white rounded-xl px-3 py-2.5 focus:outline-none focus:border-brand">
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-neutral-300 font-semibold mb-1">Action</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btnActionCheckIn" onclick="selectAction('check_in')" class="py-2.5 px-3 rounded-xl bg-brand text-black font-black text-center border border-white transition">
+              + Check In (Taking Desk)
+            </button>
+            <button type="button" id="btnActionCheckOut" onclick="selectAction('check_out')" class="py-2.5 px-3 rounded-xl bg-dark-800 text-neutral-300 font-semibold text-center border border-subtle transition">
+              - Check Out (Leaving)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-2 flex justify-end space-x-2">
+        <button onclick="closeModal('checkInModal')" class="px-4 py-2 rounded-xl text-xs font-bold text-neutral-400 hover:text-white bg-dark-800 border border-subtle">Cancel</button>
+        <button onclick="submitOccupancyDelta()" id="btnSubmitDelta" class="px-5 py-2 rounded-xl text-xs font-black text-black bg-brand hover:bg-yellow-300 transition border border-white active:scale-95">Confirm & Update</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reservation Modal -->
+  <div id="reservationModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-dark-900 border border-sharp rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl white-glow">
+      <div class="flex items-center justify-between border-b border-subtle pb-3">
+        <h3 class="font-extrabold text-white flex items-center space-x-2">
+          <i data-lucide="clock" class="w-5 h-5 text-brand"></i>
+          <span>Hold Desk (Auto-Expiring Hold)</span>
+        </h3>
+        <button onclick="closeModal('reservationModal')" class="text-neutral-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-neutral-300 font-semibold mb-1">Student Roll Number / Alias</label>
+          <input type="text" id="reserveRoll" placeholder="e.g. 23B001 or builder_alias" class="w-full bg-dark-800 border border-medium text-white rounded-xl px-3 py-2.5 font-mono focus:outline-none focus:border-brand" />
+        </div>
+
+        <div>
+          <label class="block text-neutral-300 font-semibold mb-1">Select Study Hall</label>
+          <select id="modalReserveZone" class="w-full bg-dark-800 border border-medium text-white rounded-xl px-3 py-2.5 focus:outline-none focus:border-brand">
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-neutral-300 font-semibold mb-1">Hold Duration</label>
+          <select id="reserveDuration" class="w-full bg-dark-800 border border-medium text-white rounded-xl px-3 py-2.5 focus:outline-none focus:border-brand">
+            <option value="15">15 Minutes</option>
+            <option value="30" selected>30 Minutes (Recommended)</option>
+            <option value="45">45 Minutes</option>
+          </select>
+          <p class="text-[10px] text-neutral-400 mt-1">If unverified on site within this window, AWS DynamoDB TTL releases the seat.</p>
+        </div>
+      </div>
+
+      <div class="pt-2 flex justify-end space-x-2">
+        <button onclick="closeModal('reservationModal')" class="px-4 py-2 rounded-xl text-xs font-bold text-neutral-400 hover:text-white bg-dark-800 border border-subtle">Cancel</button>
+        <button onclick="submitReservation()" id="btnSubmitReserve" class="px-5 py-2 rounded-xl text-xs font-black text-black bg-brand hover:bg-yellow-300 transition border border-white active:scale-95">Confirm Hold</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="bg-dark-900 text-white border-2 border-white px-5 py-3.5 rounded-2xl shadow-2xl flex items-center space-x-3 text-xs white-glow">
+      <i id="toastIcon" data-lucide="check" class="w-4 h-4 text-brand stroke-[3]"></i>
+      <span id="toastMessage" class="font-bold">Success</span>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-subtle bg-dark-950 py-4 text-center text-xs text-neutral-400 font-mono">
+    DeskSpot 4D • Intelligent Campus Spatial Digital Twin • Enterprise Serverless Infrastructure
+  </footer>
+
+  <!-- Core Interactive Script & Three.js 4D Engine -->
+  <script>
+    const MOCK_ZONES = [
+      {
+        zone_id: "terrace-study-annex",
+        name: "Terrace Study Annex (Open Air / Day)",
+        floor: 3,
+        floor_label: "Level 3 — Terrace",
+        elevation_icon: "sun",
+        total_seats: 16,
+        base_occupied: 3,
+        occupied_seats: 3,
+        power_sockets_available: false,
+        wifi_signal: "45 Mbps",
+        decibel_level: 38,
+        decibel_label: "Breeze / Nature",
+        is_quiet: false,
+        desks: generateArchitecturalDesks(16, 3, false)
+      },
+      {
+        zone_id: "quiet-zone-1",
+        name: "Central Library — 2nd Floor (Silent Study)",
+        floor: 2,
+        floor_label: "Level 2 — Silent Zone",
+        elevation_icon: "volume-x",
+        total_seats: 24,
+        base_occupied: 15,
+        occupied_seats: 15,
+        power_sockets_available: true,
+        wifi_signal: "120 Mbps (5GHz)",
+        decibel_level: 28,
+        decibel_label: "Silent (Whisper)",
+        is_quiet: true,
+        desks: generateArchitecturalDesks(24, 15, true)
+      },
+      {
+        zone_id: "computer-lab-1",
+        name: "Digital Computing Cluster (1st Floor)",
+        floor: 1,
+        floor_label: "Level 1 — Digital Lab",
+        elevation_icon: "monitor",
+        total_seats: 20,
+        base_occupied: 7,
+        occupied_seats: 7,
+        power_sockets_available: true,
+        wifi_signal: "250 Mbps (Gigabit LAN)",
+        decibel_level: 34,
+        decibel_label: "Low Hum (Keyboards)",
+        is_quiet: true,
+        desks: generateArchitecturalDesks(20, 7, true)
+      },
+      {
+        zone_id: "reading-hall-ground",
+        name: "Ground Floor Reading Hall (Group Study)",
+        floor: 0,
+        floor_label: "Level 0 — Main Hall",
+        elevation_icon: "book-open",
+        total_seats: 30,
+        base_occupied: 21,
+        occupied_seats: 21,
+        power_sockets_available: true,
+        wifi_signal: "85 Mbps",
+        decibel_level: 52,
+        decibel_label: "Discussion Active",
+        is_quiet: false,
+        desks: generateArchitecturalDesks(30, 21, true)
+      }
+    ];
+
+    function generateArchitecturalDesks(total, occupiedCount, hasSockets) {
+      const desks = [];
+      for (let i = 1; i <= total; i++) {
+        desks.push({
+          id: `D${i}`,
+          occupied: i <= occupiedCount,
+          has_socket: hasSockets ? (i % 2 === 1 || i % 3 === 0) : false,
+          held: false,
+          position: i <= total / 2 ? "Window Bay (East Wing)" : "Quiet Pod (West Wing)",
+          ttl_seconds_remaining: i === 1 ? 1640 : 1800
+        });
+      }
+      return desks;
+    }
+
+    let currentZones = [...MOCK_ZONES];
+    let activeFilter = 'all';
+    let searchQuery = '';
+    let currentSelectedAction = 'check_in';
+    let apiUrl = localStorage.getItem('deskspot_api_url') || 'https://qcznf5ln82.execute-api.ap-southeast-2.amazonaws.com';
+    let inspectorTarget = { zoneId: null, deskId: null };
+    let focusedFloor = 2;
+    let isTemporalSimulation = false;
+    let simulatedHour = 12.0;
+
+    // Three.js 3D WebGL Variables
+    let scene, camera, renderer, controls;
+    let floorMeshes = [];
+    let isExploded = true;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      if (apiUrl) {
+        document.getElementById('apiEndpointInput').value = apiUrl;
+      }
+      setupKeyboardShortcuts();
+      initActivityStream();
+      startLiveTtlTickers();
+      initThreeJsBuilding();
+      refreshData();
+    });
+
+    // 🌐 THREE.JS 3D BUILDING DIGITAL TWIN INITIALIZATION
+    function initThreeJsBuilding() {
+      const container = document.getElementById('threejs-canvas-container');
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050505);
+
+      // Camera
+      camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 1000);
+      camera.position.set(32, 26, 32);
+
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      // Orbit Controls
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.05;
+      controls.maxPolarAngle = Math.PI / 2.1; // Prevent going underneath ground
+      controls.target.set(0, 6, 0);
+
+      window.deskspotCamera = camera;
+      window.deskspotControls = controls;
+      window.deskspotScene = scene;
+
+      // Lighting System (Sun / Ambient)
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+      scene.add(ambientLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffaed, 1.2);
+      sunLight.position.set(20, 40, 20);
+      sunLight.castShadow = true;
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight(0x00f0ff, 0.4);
+      rimLight.position.set(-20, 10, -20);
+      scene.add(rimLight);
+
+      // Ground Grid Floor
+      const gridHelper = new THREE.GridHelper(50, 25, 0x333333, 0x181818);
+      gridHelper.position.y = -0.01;
+      scene.add(gridHelper);
+
+      // Build 4 Floors Slabs + Columns + Desks
+      createBuildingFloors();
+
+      // Window resize handler
+      window.addEventListener('resize', onWindowResize);
+
+      // Animation Loop
+      function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+
+        // Subtle idle rotation when not dragging
+        if (!controls.state === -1) {
+          scene.rotation.y += 0.0008;
+        }
+
+        renderer.render(scene, camera);
+      }
+      animate();
+    }
+
+    function createBuildingFloors() {
+      // Clear any existing
+      floorMeshes.forEach(m => scene.remove(m));
+      floorMeshes = [];
+
+      const floorHeights = [0, 4.5, 9.0, 13.5];
+      const floorNames = ["Level 0 (Main Hall)", "Level 1 (Digital Lab)", "Level 2 (Silent Zone)", "Level 3 (Terrace)"];
+
+      for (let i = 0; i < 4; i++) {
+        const floorGroup = new THREE.Group();
+        floorGroup.position.y = floorHeights[i];
+
+        // Concrete Floor Slab (Glassmorphic Dark Metal)
+        const slabGeo = new THREE.BoxGeometry(16, 0.5, 12);
+        const slabMat = new THREE.MeshStandardMaterial({
+          color: i === focusedFloor ? 0x111111 : 0x0a0a0a,
+          roughness: 0.2,
+          metalness: 0.8,
+          wireframe: false
+        });
+        const slab = new THREE.Mesh(slabGeo, slabMat);
+        slab.receiveShadow = true;
+        floorGroup.add(slab);
+
+        // Glowing Wireframe Border
+        const wireGeo = new THREE.EdgesGeometry(slabGeo);
+        const wireMat = new THREE.LineBasicMaterial({
+          color: i === focusedFloor ? 0xffe600 : 0x444444,
+          linewidth: 2
+        });
+        const wireframe = new THREE.LineSegments(wireGeo, wireMat);
+        floorGroup.add(wireframe);
+
+        // Glass Curtain Walls (Partial for architectural look)
+        if (i < 3) {
+          const wallGeo = new THREE.BoxGeometry(15.8, 3.8, 0.1);
+          const wallMat = new THREE.MeshPhysicalMaterial({
+            color: 0x00f0ff,
+            transparent: true,
+            opacity: 0.12,
+            roughness: 0.1,
+            transmission: 0.85
+          });
+          const eastGlass = new THREE.Mesh(wallGeo, wallMat);
+          eastGlass.position.set(0, 1.9, 5.9);
+          floorGroup.add(eastGlass);
+        }
+
+        // Columns / Pillars
+        const colGeo = new THREE.CylinderGeometry(0.25, 0.25, 4, 8);
+        const colMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.9 });
+        [[-7, -5], [7, -5], [-7, 5], [7, 5]].forEach(pos => {
+          const col = new THREE.Mesh(colGeo, colMat);
+          col.position.set(pos[0], 2, pos[1]);
+          floorGroup.add(col);
+        });
+
+        // 3D Mini Desks inside the floor
+        const zone = currentZones.find(z => z.floor === i);
+        const occupiedCount = zone ? zone.occupied_seats : 10;
+        const total = zone ? zone.total_seats : 20;
+
+        let deskIdx = 0;
+        for (let row = -3.5; row <= 3.5; row += 2.2) {
+          for (let col = -5.5; col <= 5.5; col += 2.8) {
+            if (deskIdx >= total) break;
+            deskIdx++;
+            const isOcc = deskIdx <= occupiedCount;
+
+            const deskGeo = new THREE.BoxGeometry(1.2, 0.6, 0.8);
+            const deskMat = new THREE.MeshStandardMaterial({
+              color: isOcc ? 0x2b2b2b : 0xffe600,
+              emissive: isOcc ? 0x000000 : 0xffe600,
+              emissiveIntensity: isOcc ? 0 : 0.25,
+              roughness: 0.3
+            });
+            const deskMesh = new THREE.Mesh(deskGeo, deskMat);
+            deskMesh.position.set(col, 0.55, row);
+            floorGroup.add(deskMesh);
+          }
+        }
+
+        scene.add(floorGroup);
+        floorMeshes.push({ group: floorGroup, wireframe: wireframe, defaultY: floorHeights[i], level: i });
+      }
+    }
+
+    function onWindowResize() {
+      const container = document.getElementById('threejs-canvas-container');
+      if (!container || !renderer) return;
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    }
+
+    function resetCamera(mode) {
+      playTactileSound('click');
+      if (mode === 'isometric') {
+        camera.position.set(32, 26, 32);
+        controls.target.set(0, 6, 0);
+      } else if (mode === 'top') {
+        camera.position.set(0, 48, 0.01);
+        controls.target.set(0, 6, 0);
+      }
+    }
+
+    function toggleExplodedView() {
+      playTactileSound('warp');
+      isExploded = !isExploded;
+      const btn = document.getElementById('btnExplode');
+
+      floorMeshes.forEach((item, idx) => {
+        const targetY = isExploded ? idx * 4.5 : idx * 2.2;
+        item.group.position.y = targetY;
+      });
+
+      if (isExploded) {
+        btn.className = "px-3 py-1.5 rounded-xl bg-brand text-black font-black text-xs border border-white transition active:scale-95 flex items-center space-x-1.5 yellow-glow";
+      } else {
+        btn.className = "px-3 py-1.5 rounded-xl bg-dark-800 text-white font-bold text-xs border border-subtle transition active:scale-95 flex items-center space-x-1.5";
+      }
+    }
+
+    function selectFloor3D(level) {
+      focusFloor(level);
+    }
+
+    // ⏳ 4D TEMPORAL SIMULATION TIME-SCRUBBER LOGIC
+    function handleTimeScrub(hour) {
+      simulatedHour = hour;
+      isTemporalSimulation = true;
+
+      // Update UI Clock Display
+      const hInt = Math.floor(hour);
+      const mInt = Math.floor((hour - hInt) * 60);
+      const ampm = hInt >= 12 ? (hInt === 24 ? 'AM' : 'PM') : 'AM';
+      const dispHour = hInt % 12 === 0 ? 12 : hInt % 12;
+      const timeStr = `${String(dispHour).padStart(2, '0')}:${String(mInt).padStart(2, '0')} ${ampm}`;
+
+      document.getElementById('timelineClockDisplay').textContent = `${timeStr} • Simulated 4D State`;
+      document.getElementById('canvasClockOverlay').textContent = timeStr;
+      document.getElementById('timeStatusLabel').textContent = `SIMULATED 4D TIME (${timeStr})`;
+      document.getElementById('timeStatusLabel').className = "text-[10px] font-mono px-2 py-0.5 rounded-full font-black bg-cyan-400 text-black";
+      document.getElementById('temporalModeBadge').textContent = `Projected (${timeStr})`;
+      document.getElementById('realtimeLiveIndicator').textContent = "4D Scrub";
+      document.getElementById('liveDot').className = "w-2.5 h-2.5 rounded-full bg-cyan-400 pulse-dot";
+
+      // 4D Predictive Model Occupancy Curve:
+      // Peak 1: 10:00 - 13:00 (mid-day study)
+      // Peak 2: 19:30 - 23:30 (night peak, exam prep, 90%+ capacity)
+      // Low: 06:00 - 08:30 (morning dawn)
+      let timeMultiplier = 1.0;
+      if (hour >= 6 && hour < 9) {
+        timeMultiplier = 0.35; // Morning dawn: empty
+      } else if (hour >= 9 && hour < 14) {
+        timeMultiplier = 0.85; // Morning classes/midday
+      } else if (hour >= 14 && hour < 17) {
+        timeMultiplier = 0.65; // Afternoon lull
+      } else if (hour >= 17 && hour < 23) {
+        timeMultiplier = 0.96; // Night cramming rush (96% full)
+      } else {
+        timeMultiplier = 0.40; // Late night
+      }
+
+      // Solar lighting cycle factor
+      if (hour >= 6 && hour < 17.5) {
+        document.getElementById('statSolarState').textContent = "Daylight (East Window Sun)";
+        document.getElementById('statSolarLux').textContent = "Lux Level: 550 lm • Optimal focus";
+      } else {
+        document.getElementById('statSolarState').textContent = "Night Phase (Ambient LED)";
+        document.getElementById('statSolarLux').textContent = "Lux Level: 320 lm • Eye-comfort mode";
+      }
+
+      // Recompute zone seatings
+      currentZones.forEach(z => {
+        const projectedOccupied = Math.min(z.total_seats, Math.max(1, Math.round(z.total_seats * timeMultiplier)));
+        z.occupied_seats = projectedOccupied;
+        z.desks.forEach((d, idx) => {
+          d.occupied = idx < projectedOccupied;
+        });
+      });
+
+      // Update 3D colors
+      createBuildingFloors();
+      renderUI();
+    }
+
+    function setTimePreset(hour) {
+      playTactileSound('warp');
+      document.getElementById('timeScrubber').value = hour;
+      handleTimeScrub(hour);
+      appendActivityLog(`[4D Time Warp] Scrubber set to ${hour}:00. Calculating predictive campus load.`);
+    }
+
+    function returnToLiveTime() {
+      playTactileSound('click');
+      isTemporalSimulation = false;
+      document.getElementById('timeScrubber').value = 12;
+      document.getElementById('timelineClockDisplay').textContent = "12:00 PM • Current Time";
+      document.getElementById('timeStatusLabel').textContent = "LIVE REAL-TIME";
+      document.getElementById('timeStatusLabel').className = "text-[10px] font-mono px-2 py-0.5 rounded-full font-black bg-brand text-black";
+      document.getElementById('temporalModeBadge').textContent = "Vacant Now";
+      document.getElementById('realtimeLiveIndicator').textContent = "Live";
+      document.getElementById('liveDot').className = "w-2.5 h-2.5 rounded-full bg-brand pulse-dot";
+      
+      // Reset back to base data
+      currentZones.forEach(z => {
+        z.occupied_seats = z.base_occupied;
+        z.desks.forEach((d, idx) => {
+          d.occupied = idx < z.occupied_seats;
+        });
+      });
+
+      createBuildingFloors();
+      renderUI();
+      appendActivityLog(`[4D Sync] Returned to live real-time AWS telemetry stream.`);
+      showToast('Switched to live real-time state!', 'check');
+    }
+
+    function setupKeyboardShortcuts() {
+      window.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          const searchInput = document.getElementById('quickSearchInput');
+          searchInput.focus();
+          searchInput.select();
+          playTactileSound('click');
+        }
+        if (e.key === 'Escape') {
+          closeModal('deskInspectorModal');
+          closeModal('checkInModal');
+          closeModal('reservationModal');
+          clearSearch();
+        }
+      });
+    }
+
+    function clearSearch() {
+      const searchInput = document.getElementById('quickSearchInput');
+      searchInput.value = '';
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+      document.getElementById('cmdKBadge').classList.remove('hidden');
+      handleSearch('');
+    }
+
+    function handleSearch(val) {
+      searchQuery = val;
+      const clearBtn = document.getElementById('clearSearchBtn');
+      const cmdK = document.getElementById('cmdKBadge');
+      if (val.trim()) {
+        clearBtn.classList.remove('hidden');
+        cmdK.classList.add('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+        cmdK.classList.remove('hidden');
+      }
+      renderZones();
+      lucide.createIcons();
+    }
+
+    function startLiveTtlTickers() {
+      setInterval(() => {
+        currentZones.forEach(z => {
+          z.desks.forEach(d => {
+            if ((d.held || d.occupied) && d.ttl_seconds_remaining > 0) {
+              d.ttl_seconds_remaining--;
+            }
+          });
+        });
+        if (inspectorTarget.zoneId && inspectorTarget.deskId) {
+          const zone = currentZones.find(z => z.zone_id === inspectorTarget.zoneId);
+          if (zone) {
+            const desk = zone.desks.find(d => d.id === inspectorTarget.deskId);
+            if (desk) updateInspectorCountdown(desk);
+          }
+        }
+      }, 1000);
+    }
+
+    function updateInspectorCountdown(desk) {
+      const totalSec = desk.ttl_seconds_remaining || 1800;
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      document.getElementById('inspectorCountdown').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function initActivityStream() {
+      const initialLogs = [
+        `[AWS Lambda] Function initialized in ap-south-1 (cold-start: 14ms)`,
+        `[DynamoDB] DeskSpotSeats table synced. TTL daemon active on expires_at`,
+        `[4D Temporal Engine] Three.js WebGL spatial twin booted. 60FPS orbit ready`,
+        `[Student Action] Roll 23B104 locked Desk D4 in Digital Computing Cluster`
+      ];
+      initialLogs.forEach(log => appendActivityLog(log));
+    }
+
+    function appendActivityLog(message) {
+      const stream = document.getElementById('activityStream');
+      const time = new Date().toLocaleTimeString('en-US', { hour12: false });
+      const item = document.createElement('div');
+      item.className = 'flex items-center space-x-2 text-neutral-400 border-l-2 border-brand/40 pl-2 py-0.5';
+      item.innerHTML = `<span class="text-neutral-500 font-mono text-[10px]">${time}</span><span class="text-white">${message}</span>`;
+      stream.insertBefore(item, stream.firstChild);
+      if (stream.children.length > 25) {
+        stream.removeChild(stream.lastChild);
+      }
+    }
+
+    function saveApiEndpoint() {
+      const val = document.getElementById('apiEndpointInput').value.trim();
+      apiUrl = val;
+      localStorage.setItem('deskspot_api_url', val);
+      playTactileSound('click');
+      showToast(val ? 'AWS API Connected!' : 'Switched to local simulator', 'check');
+      appendActivityLog(`[Config] AWS Endpoint set to ${val || 'LOCAL_SIMULATOR'}`);
+      refreshData();
+    }
+
+    async function refreshData() {
+      const refreshIcon = document.getElementById('refreshIcon');
+      refreshIcon.classList.add('animate-spin');
+
+      if (apiUrl) {
+        try {
+          const res = await fetch(`${apiUrl}/zones`, { method: 'GET' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.zones && data.zones.length > 0) {
+              data.zones.forEach(rz => {
+                const local = currentZones.find(z => z.zone_id === rz.zone_id);
+                if (local) {
+                  local.occupied_seats = parseInt(rz.occupied_seats);
+                  local.base_occupied = local.occupied_seats;
+                  local.total_seats = parseInt(rz.total_seats);
+                  local.desks = generateArchitecturalDesks(local.total_seats, local.occupied_seats, local.power_sockets_available);
+                }
+              });
+              appendActivityLog(`[AWS REST] GET /zones: 200 OK (${data.zones.length} zones returned)`);
+            }
+          }
+        } catch (err) {
+          appendActivityLog(`[AWS Offline] Using local spatial matrix simulator`);
+        }
+      }
+
+      renderUI();
+      setTimeout(() => {
+        refreshIcon.classList.remove('animate-spin');
+      }, 400);
+    }
+
+    function renderUI() {
+      renderSummary();
+      renderBuildingElevation();
+      renderZones();
+      populateModals();
+      lucide.createIcons();
+    }
+
+    function renderSummary() {
+      const total = currentZones.reduce((sum, z) => sum + (parseInt(z.total_seats) || 0), 0);
+      const occupied = currentZones.reduce((sum, z) => sum + (parseInt(z.occupied_seats) || 0), 0);
+      const available = Math.max(0, total - occupied);
+      const rate = total > 0 ? Math.round((occupied / total) * 100) : 0;
+
+      document.getElementById('statAvailable').textContent = available;
+      document.getElementById('mobileAvailableCount').textContent = `${available} Seats Free`;
+      document.getElementById('statOccupancyRate').textContent = `${rate}%`;
+      document.getElementById('statCapacityText').textContent = `${occupied} / ${total} occupied`;
+      document.getElementById('statProgressBar').style.width = `${rate}%`;
+
+      let bestZone = [...currentZones].sort((a, b) => (a.occupied_seats / a.total_seats) - (b.occupied_seats / b.total_seats))[0];
+      const bestEl = document.getElementById('statBestSpot');
+      if (bestZone && bestEl) {
+        bestEl.textContent = bestZone.name.split('(')[0].trim();
+      }
+    }
+
+    function renderBuildingElevation() {
+      const container = document.getElementById('buildingElevationContainer');
+      container.innerHTML = '';
+
+      const sortedByFloor = [...currentZones].sort((a, b) => b.floor - a.floor);
+
+      sortedByFloor.forEach(zone => {
+        const total = parseInt(zone.total_seats) || 20;
+        const occupied = parseInt(zone.occupied_seats) || 0;
+        const available = Math.max(0, total - occupied);
+        const occPercent = Math.round((occupied / total) * 100);
+
+        let statusBg = 'bg-brand text-black';
+        let barColor = 'bg-brand';
+        if (occPercent > 80) {
+          statusBg = 'bg-red-500 text-white';
+          barColor = 'bg-red-500';
+        } else if (occPercent > 50) {
+          statusBg = 'bg-yellow-300 text-black';
+          barColor = 'bg-yellow-300';
+        }
+
+        const isCurrentFocused = focusedFloor === zone.floor;
+
+        const slab = document.createElement('div');
+        slab.className = `p-3 rounded-xl bg-dark-850 border ${isCurrentFocused ? 'border-2 border-brand yellow-glow' : 'border-subtle'} flex items-center justify-between cursor-pointer transition-all hover:border-brand shadow-lg group`;
+        slab.onclick = () => focusFloor(zone.floor);
+
+        slab.innerHTML = `
+          <div class="flex items-center space-x-2.5">
+            <div class="w-8 h-8 rounded-lg bg-black border border-white/20 flex items-center justify-center font-mono font-black text-white text-xs group-hover:border-brand transition">
+              L${zone.floor}
+            </div>
+            <div>
+              <div class="text-xs font-black text-white group-hover:text-brand transition">${zone.floor_label}</div>
+              <div class="text-[10px] text-neutral-400 font-mono">${zone.decibel_level} dB • ${zone.wifi_signal}</div>
+            </div>
+          </div>
+
+          <div class="text-right">
+            <div class="text-[10px] font-mono font-black text-brand">${available} Free (${occPercent}%)</div>
+            <div class="w-20 bg-dark-700 h-1.5 rounded-full overflow-hidden mt-1 border border-white/10">
+              <div class="${barColor} h-full" style="width: ${occPercent}%"></div>
+            </div>
+          </div>
+        `;
+        container.appendChild(slab);
+      });
+    }
+
+    function focusFloor(floorNum) {
+      playTactileSound('click');
+      focusedFloor = floorNum;
+      document.getElementById('canvasFloorFocusOverlay').textContent = `Level ${floorNum} Focused`;
+
+      // Update 3D wireframe highlight
+      floorMeshes.forEach(item => {
+        if (item.level === floorNum) {
+          item.wireframe.material.color.setHex(0xffe600);
+        } else {
+          item.wireframe.material.color.setHex(0x444444);
+        }
+      });
+
+      renderBuildingElevation();
+
+      const targetCard = document.getElementById(`zone-card-floor-${floorNum}`);
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetCard.classList.add('border-brand', 'yellow-glow');
+        setTimeout(() => {
+          targetCard.classList.remove('yellow-glow');
+        }, 2000);
+      }
+    }
+
+    function renderZones() {
+      const grid = document.getElementById('zonesGrid');
+      grid.innerHTML = '';
+
+      let filtered = currentZones;
+
+      if (activeFilter === 'quiet') {
+        filtered = filtered.filter(z => z.is_quiet || z.decibel_level <= 35);
+      } else if (activeFilter === 'charging') {
+        filtered = filtered.filter(z => z.power_sockets_available);
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        filtered = filtered.filter(z => z.name.toLowerCase().includes(q) || `floor ${z.floor}`.includes(q) || (z.power_sockets_available && 'socket charging plug'.includes(q)));
+      }
+
+      filtered.forEach(zone => {
+        const total = parseInt(zone.total_seats) || 24;
+        const occupied = parseInt(zone.occupied_seats) || 0;
+        const available = Math.max(0, total - occupied);
+        const occPercent = Math.round((occupied / total) * 100);
+
+        let badgeBg = 'bg-brand text-black';
+        let badgeText = 'High Vacancy';
+        let barColor = 'bg-brand';
+
+        if (occPercent > 80) {
+          badgeBg = 'bg-red-500 text-white';
+          badgeText = 'Nearly Full';
+          barColor = 'bg-red-500';
+        } else if (occPercent > 50) {
+          badgeBg = 'bg-yellow-300 text-black';
+          badgeText = 'Moderate';
+          barColor = 'bg-yellow-300';
+        }
+
+        const half = Math.ceil(zone.desks.length / 2);
+        const leftDesks = zone.desks.slice(0, half);
+        const rightDesks = zone.desks.slice(half);
+
+        const renderDeskPod = (deskList) => {
+          return deskList.map(desk => {
+            let nodeClass = '';
+            let title = `Desk ${desk.id}: ${desk.occupied ? 'Occupied' : 'Vacant'} ${desk.has_socket ? '(Charging Active)' : ''}`;
+            
+            if (desk.occupied) {
+              nodeClass = 'bg-dark-700 border border-white/10 text-neutral-500';
+            } else if (desk.held) {
+              nodeClass = 'bg-brand/20 border-2 border-brand text-brand yellow-glow';
+            } else {
+              nodeClass = 'bg-black border border-white/40 hover:border-brand hover:bg-brand hover:text-black text-white';
+            }
+
+            return `
+              <button onclick="openDeskInspector('${zone.zone_id}', '${desk.id}')" title="${title}" class="seat-node w-8 h-8 rounded-lg flex flex-col items-center justify-center text-[10px] font-mono font-bold ${nodeClass} cursor-pointer">
+                <span>${desk.id}</span>
+                ${desk.has_socket ? '<span class="w-1 h-1 rounded-full bg-brand"></span>' : ''}
+              </button>
+            `;
+          }).join('');
+        };
+
+        const card = document.createElement('div');
+        card.id = `zone-card-floor-${zone.floor}`;
+        card.className = `bg-dark-900 rounded-2xl p-6 border border-medium hover:border-brand transition-all flex flex-col justify-between space-y-5 shadow-2xl`;
+        card.innerHTML = `
+          <div>
+            <!-- Zone Header & Noise Meter -->
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center space-x-2">
+                  <span class="text-[10px] font-mono uppercase bg-dark-800 text-white border border-subtle px-2 py-0.5 rounded font-black">
+                    Floor ${zone.floor}
+                  </span>
+                  <span class="text-[10px] font-mono flex items-center space-x-1.5 ${zone.decibel_level <= 35 ? 'text-emerald-400 bg-emerald-950/60 border border-emerald-800' : 'text-yellow-400 bg-yellow-950/60 border border-yellow-800'} px-2 py-0.5 rounded-full font-bold">
+                    <i data-lucide="volume-2" class="w-3 h-3"></i>
+                    <span>${zone.decibel_level} dB • ${zone.decibel_label}</span>
+                  </span>
+                </div>
+                <h4 class="text-lg font-black text-white mt-1.5">${zone.name}</h4>
+              </div>
+              <span class="text-[11px] font-black px-3 py-1 rounded-full ${badgeBg} border border-white whitespace-nowrap shadow-sm">
+                ${badgeText}
+              </span>
+            </div>
+
+            <!-- Capacity Progress Bar -->
+            <div class="mt-4 space-y-1.5">
+              <div class="flex justify-between text-xs font-bold">
+                <span class="text-neutral-400">Available: <strong class="text-brand font-mono text-sm">${available}</strong> / ${total} desks</span>
+                <span class="text-neutral-300 font-mono">${occPercent}% full</span>
+              </div>
+              <div class="w-full bg-dark-700 h-2.5 rounded-full overflow-hidden border border-white/20">
+                <div class="${barColor} h-full transition-all duration-300" style="width: ${occPercent}%"></div>
+              </div>
+            </div>
+
+            <!-- Architectural Floorplan with Landmarks & Aisles -->
+            <div class="mt-5 p-4 bg-dark-950 rounded-xl border border-white/10 space-y-2.5">
+              
+              <!-- Window Landmark Banner -->
+              <div class="flex items-center justify-between text-[10px] font-mono uppercase px-2 py-1 bg-dark-850 rounded border border-subtle text-neutral-400">
+                <span class="flex items-center space-x-1 text-cyan-300">
+                  <i data-lucide="sun" class="w-3 h-3 text-brand"></i>
+                  <span>East Window Sunlight View</span>
+                </span>
+                <span class="text-neutral-500 font-bold">Natural Daylight</span>
+              </div>
+
+              <!-- Split Pod Floorplan separated by Central Aisle -->
+              <div class="grid grid-cols-11 gap-1 items-center pt-1">
+                
+                <!-- Left Desk Pod -->
+                <div class="col-span-5 grid grid-cols-3 gap-1.5 justify-items-center bg-dark-900/50 p-2 rounded-lg border border-subtle">
+                  ${renderDeskPod(leftDesks)}
+                </div>
+
+                <!-- Central Walking Aisle -->
+                <div class="col-span-1 flex flex-col items-center justify-center py-2 h-full text-[9px] font-mono text-neutral-600 border-x border-dashed border-white/15">
+                  <span class="transform -rotate-90 whitespace-nowrap uppercase tracking-widest font-black text-neutral-500">AISLE</span>
+                </div>
+
+                <!-- Right Desk Pod -->
+                <div class="col-span-5 grid grid-cols-3 gap-1.5 justify-items-center bg-dark-900/50 p-2 rounded-lg border border-subtle">
+                  ${renderDeskPod(rightDesks)}
+                </div>
+
+              </div>
+
+              <!-- Entrance Landmark -->
+              <div class="flex items-center justify-between text-[10px] font-mono text-neutral-500 pt-1 px-1">
+                <span class="flex items-center space-x-1">
+                  <i data-lucide="door-open" class="w-3 h-3 text-neutral-400"></i>
+                  <span>Main Wing Entrance</span>
+                </span>
+                <span class="flex items-center space-x-2">
+                  <span class="flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-brand"></span><span>Plug Desk</span></span>
+                </span>
+              </div>
+
+            </div>
+
+            <!-- Amenities -->
+            <div class="flex items-center space-x-4 mt-4 text-[11px] text-neutral-300">
+              <span class="flex items-center space-x-1 ${zone.power_sockets_available ? 'text-brand font-black' : 'text-neutral-500'}">
+                <i data-lucide="zap" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+                <span>${zone.power_sockets_available ? 'Power Outlets Active' : 'No Plugs'}</span>
+              </span>
+              <span class="flex items-center space-x-1 text-white font-semibold">
+                <i data-lucide="wifi" class="w-3.5 h-3.5 text-brand stroke-[2.5]"></i>
+                <span>${zone.wifi_signal}</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Bottom Action Buttons -->
+          <div class="pt-3 border-t border-subtle flex items-center justify-between gap-2.5">
+            <button onclick="quickAction('${zone.zone_id}', 'check_in')" class="flex-1 py-2 px-3 rounded-xl bg-brand hover:bg-yellow-300 text-black font-black text-xs border border-white transition flex items-center justify-center space-x-1 yellow-glow active:scale-95">
+              <i data-lucide="plus" class="w-3.5 h-3.5 stroke-[3]"></i>
+              <span>Take Any Desk</span>
+            </button>
+            <button onclick="quickAction('${zone.zone_id}', 'check_out')" class="py-2 px-4 rounded-xl bg-dark-800 hover:bg-red-500 hover:text-white text-neutral-300 font-bold text-xs border border-medium transition flex items-center justify-center active:scale-95">
+              <i data-lucide="minus" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+            </button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function openDeskInspector(zoneId, deskId) {
+      playTactileSound('click');
+      inspectorTarget = { zoneId, deskId };
+      const zone = currentZones.find(z => z.zone_id === zoneId);
+      if (!zone) return;
+
+      const desk = zone.desks.find(d => d.id === deskId);
+      if (!desk) return;
+
+      document.getElementById('inspectorDeskBadge').textContent = desk.id;
+      document.getElementById('inspectorZoneTitle').textContent = zone.name.split('—')[0].trim() + ` (${desk.id})`;
+      document.getElementById('inspectorWifi').textContent = zone.wifi_signal;
+      document.getElementById('inspectorPosition').textContent = desk.position;
+      document.getElementById('inspectorDecibel').textContent = `${zone.decibel_level} dB (${zone.decibel_label})`;
+
+      const statusEl = document.getElementById('inspectorDeskStatus');
+      const actionBtn = document.getElementById('inspectorActionBtn');
+      const ttlBox = document.getElementById('inspectorTtlBox');
+
+      if (desk.occupied) {
+        statusEl.textContent = 'Currently Occupied';
+        statusEl.className = 'text-[10px] font-mono text-red-400 font-bold';
+        actionBtn.textContent = 'Vacate / Release Desk';
+        actionBtn.className = 'flex-1 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-red-600 hover:bg-red-500 transition border border-white active:scale-95';
+        ttlBox.classList.remove('hidden');
+        updateInspectorCountdown(desk);
+      } else if (desk.held) {
+        statusEl.textContent = 'Held under 30-min TTL';
+        statusEl.className = 'text-[10px] font-mono text-brand font-bold';
+        actionBtn.textContent = 'Release Hold';
+        actionBtn.className = 'flex-1 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-dark-700 hover:bg-dark-600 transition border border-subtle active:scale-95';
+        ttlBox.classList.remove('hidden');
+        updateInspectorCountdown(desk);
+      } else {
+        statusEl.textContent = 'Vacant • Ready to Lock';
+        statusEl.className = 'text-[10px] font-mono text-emerald-400 font-bold';
+        actionBtn.textContent = 'Confirm 30m Hold';
+        actionBtn.className = 'flex-1 px-4 py-2.5 rounded-xl text-xs font-black text-black bg-brand hover:bg-yellow-300 transition border border-white yellow-glow active:scale-95';
+        ttlBox.classList.add('hidden');
+      }
+
+      document.getElementById('deskInspectorModal').classList.remove('hidden');
+    }
+
+    async function executeInspectorAction() {
+      playTactileSound('reserve');
+      closeModal('deskInspectorModal');
+
+      const { zoneId, deskId } = inspectorTarget;
+      const zone = currentZones.find(z => z.zone_id === zoneId);
+      if (!zone) return;
+
+      const desk = zone.desks.find(d => d.id === deskId);
+      if (!desk) return;
+
+      if (desk.occupied || desk.held) {
+        desk.occupied = false;
+        desk.held = false;
+        zone.occupied_seats = Math.max(0, zone.occupied_seats - 1);
+        appendActivityLog(`[DynamoDB Stream] Desk ${deskId} released in ${zone.name}`);
+        showToast(`Desk ${deskId} is now vacant!`, 'check');
+      } else {
+        desk.held = true;
+        desk.occupied = true;
+        desk.ttl_seconds_remaining = 1800;
+        zone.occupied_seats = Math.min(zone.total_seats, zone.occupied_seats + 1);
+        appendActivityLog(`[DynamoDB TTL] 30-min hold locked on Desk ${deskId} in ${zone.name}`);
+        showToast(`Desk ${deskId} held for 30m! DynamoDB TTL timer started.`, 'check');
+      }
+
+      createBuildingFloors();
+      renderUI();
+
+      if (apiUrl) {
+        try {
+          await fetch(`${apiUrl}/occupancy`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zone_id: zoneId, action: desk.occupied ? 'check_in' : 'check_out', desk_id: deskId })
+          });
+        } catch (e) {}
+      }
+    }
+
+    function filterZones(type) {
+      playTactileSound('click');
+      activeFilter = type;
+      ['all', 'quiet', 'charging'].forEach(t => {
+        const btn = document.getElementById(`filter-${t}`);
+        if (t === type) {
+          btn.className = "px-3.5 py-1.5 rounded-lg bg-brand text-black font-black transition border border-white";
+        } else {
+          btn.className = "px-3.5 py-1.5 rounded-lg text-neutral-400 hover:text-white transition";
+        }
+      });
+      renderZones();
+      lucide.createIcons();
+    }
+
+    function populateModals() {
+      const checkInSelect = document.getElementById('modalCheckInZone');
+      const reserveSelect = document.getElementById('modalReserveZone');
+      checkInSelect.innerHTML = '';
+      reserveSelect.innerHTML = '';
+
+      currentZones.forEach(z => {
+        const opt1 = document.createElement('option');
+        opt1.value = z.zone_id;
+        opt1.textContent = z.name;
+        checkInSelect.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = z.zone_id;
+        opt2.textContent = z.name;
+        reserveSelect.appendChild(opt2);
+      });
+    }
+
+    function selectAction(action) {
+      playTactileSound('click');
+      currentSelectedAction = action;
+      const btnIn = document.getElementById('btnActionCheckIn');
+      const btnOut = document.getElementById('btnActionCheckOut');
+
+      if (action === 'check_in') {
+        btnIn.className = "py-2.5 px-3 rounded-xl bg-brand text-black font-black text-center border border-white transition";
+        btnOut.className = "py-2.5 px-3 rounded-xl bg-dark-800 text-neutral-300 font-semibold text-center border border-subtle transition";
+      } else {
+        btnIn.className = "py-2.5 px-3 rounded-xl bg-dark-800 text-neutral-300 font-semibold text-center border border-subtle transition";
+        btnOut.className = "py-2.5 px-3 rounded-xl bg-red-500 text-white font-black text-center border border-white transition";
+      }
+    }
+
+    async function quickAction(zoneId, action) {
+      playTactileSound('click');
+      const zone = currentZones.find(z => z.zone_id === zoneId);
+      if (zone) {
+        if (action === 'check_in') {
+          if (zone.occupied_seats < zone.total_seats) {
+            zone.occupied_seats++;
+            const nextFree = zone.desks.find(d => !d.occupied);
+            if (nextFree) nextFree.occupied = true;
+          }
+        } else {
+          if (zone.occupied_seats > 0) {
+            zone.occupied_seats--;
+            const occupiedDesk = zone.desks.slice().reverse().find(d => d.occupied);
+            if (occupiedDesk) occupiedDesk.occupied = false;
+          }
+        }
+        appendActivityLog(`[Student] ${action.toUpperCase()} performed on ${zone.name}`);
+        showToast(action === 'check_in' ? 'Checked In! Desk secured.' : 'Checked Out! Seat released.', 'check');
+        createBuildingFloors();
+        renderUI();
+      }
+
+      if (apiUrl) {
+        try {
+          await fetch(`${apiUrl}/occupancy`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zone_id: zoneId, action: action })
+          });
+        } catch (e) {}
+      }
+    }
+
+    async function submitOccupancyDelta() {
+      const zoneId = document.getElementById('modalCheckInZone').value;
+      closeModal('checkInModal');
+      await quickAction(zoneId, currentSelectedAction);
+    }
+
+    async function submitReservation() {
+      playTactileSound('reserve');
+      const zoneId = document.getElementById('modalReserveZone').value;
+      const roll = document.getElementById('reserveRoll').value.trim() || 'CampusStudent';
+      const min = document.getElementById('reserveDuration').value;
+
+      closeModal('reservationModal');
+
+      const zone = currentZones.find(z => z.zone_id === zoneId);
+      if (zone && zone.occupied_seats < zone.total_seats) {
+        zone.occupied_seats++;
+        const freeDesk = zone.desks.find(d => !d.occupied);
+        if (freeDesk) {
+          freeDesk.occupied = true;
+          freeDesk.held = true;
+          freeDesk.ttl_seconds_remaining = parseInt(min) * 60;
+        }
+      }
+
+      appendActivityLog(`[DynamoDB TTL] Hold granted for Roll ${roll} (${min}m expiration timer set)`);
+      showToast(`Hold confirmed for ${roll} (${min}m TTL active)!`, 'check');
+      createBuildingFloors();
+      renderUI();
+
+      if (apiUrl) {
+        try {
+          await fetch(`${apiUrl}/reserve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zone_id: zoneId, student_roll: roll, minutes: min })
+          });
+        } catch (e) {}
+      }
+    }
+
+    function openCheckInModal() {
+      playTactileSound('click');
+      document.getElementById('checkInModal').classList.remove('hidden');
+    }
+    function openReservationModal() {
+      playTactileSound('click');
+      document.getElementById('reservationModal').classList.remove('hidden');
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function showToast(msg, iconName = 'check') {
+      const toast = document.getElementById('toast');
+      const text = document.getElementById('toastMessage');
+      text.textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 3500);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  DeskSpot - Serverless Campus Library & Study Hall Density Tracker
+  Enterprise Serverless Infrastructure Specification
+
+Globals:
+  Function:
+    Timeout: 10
+    MemorySize: 128
+    Runtime: python3.12
+    Environment:
+      Variables:
+        DYNAMODB_TABLE: !Ref DeskSpotTable
+
+Resources:
+  # 1. DynamoDB Table with TTL for auto-expiring temporary desk holds
+  DeskSpotTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: DeskSpotSeats
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: zone_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: zone_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at_timestamp
+        Enabled: true
+
+  # 2. HTTP API Gateway (v2) with CORS enabled
+  DeskSpotHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - "*"
+
+  # 3. AWS Lambda Function
+  DeskSpotFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambda_function.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeskSpotTable
+      Events:
+        GetZones:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DeskSpotHttpApi
+            Path: /zones
+            Method: GET
+        UpdateOccupancy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DeskSpotHttpApi
+            Path: /occupancy
+            Method: POST
+        ReserveSeat:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DeskSpotHttpApi
+            Path: /reserve
+            Method: POST
+
+Outputs:
+  ApiEndpoint:
+    Description: "HTTP API Gateway endpoint URL"
+    Value: !Sub "https://${DeskSpotHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+*.log
+video_production/raw_audio/
+video_production/renders/
+video_production/frames/
