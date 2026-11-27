@@ -1,4 +1,4 @@
-# DeskSpot 4D — Campus Spatial Digital Twin
+# DeskSpot 4D — Campus Spatial Digital Twin 
 
 [![AWS Free Tier](https://img.shields.io/badge/AWS-100%25%20Free%20Tier-FF9900?logo=amazon-aws&logoColor=white)](https://aws.amazon.com/free/)
 [![Runtime](https://img.shields.io/badge/Runtime-Python%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
